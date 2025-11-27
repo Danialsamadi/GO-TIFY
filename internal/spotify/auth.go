@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
+	"runtime"
+	"strings"
 	"time"
 
-	"github.com/fatih/color"
+	"github.com/atotto/clipboard"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/zmb3/spotify/v2"
 	spotifyauth "github.com/zmb3/spotify/v2/auth"
 	"golang.org/x/oauth2"
@@ -19,6 +23,11 @@ const (
 	state          = "playlistify-state"
 )
 
+// Logger interface for logging updates
+type Logger interface {
+	Log(msg string, type_ string)
+}
+
 // Client wraps the Spotify client with authentication
 type Client struct {
 	*spotify.Client
@@ -26,10 +35,7 @@ type Client struct {
 }
 
 // NewClient creates a new authenticated Spotify client
-func NewClient(ctx context.Context, clientID, clientSecret, redirectURI string) (*Client, error) {
-	green := color.New(color.FgGreen).SprintFunc()
-	cyan := color.New(color.FgCyan).SprintFunc()
-
+func NewClient(ctx context.Context, clientID, clientSecret, redirectURI string, logger Logger) (*Client, error) {
 	auth := spotifyauth.New(
 		spotifyauth.WithClientID(clientID),
 		spotifyauth.WithClientSecret(clientSecret),
@@ -45,7 +51,11 @@ func NewClient(ctx context.Context, clientID, clientSecret, redirectURI string) 
 	// Try to load cached token
 	token, err := loadToken()
 	if err == nil && token.Valid() {
-		fmt.Println(green("✅ Using cached Spotify token"))
+		if logger != nil {
+			logger.Log("Using cached Spotify token", "success")
+		} else {
+			fmt.Println("✅ Using cached Spotify token")
+		}
 		httpClient := auth.Client(ctx, token)
 		client := spotify.New(httpClient)
 		return &Client{Client: client, auth: auth}, nil
@@ -53,41 +63,54 @@ func NewClient(ctx context.Context, clientID, clientSecret, redirectURI string) 
 
 	// Check if token can be refreshed
 	if err == nil && token.RefreshToken != "" {
-		fmt.Println(cyan("🔄 Refreshing Spotify token..."))
+		if logger != nil {
+			logger.Log("Refreshing Spotify token...", "info")
+		}
 		newToken, err := refreshToken(ctx, auth, token)
 		if err == nil {
 			if saveErr := saveToken(newToken); saveErr != nil {
-				fmt.Printf("Warning: Could not cache token: %v\n", saveErr)
+				if logger != nil {
+					logger.Log(fmt.Sprintf("Warning: Could not cache token: %v", saveErr), "error")
+				}
 			}
 			httpClient := auth.Client(ctx, newToken)
 			client := spotify.New(httpClient)
 			return &Client{Client: client, auth: auth}, nil
 		}
-		fmt.Printf("Warning: Could not refresh token: %v\n", err)
+		if logger != nil {
+			logger.Log(fmt.Sprintf("Warning: Could not refresh token: %v", err), "error")
+		}
 	}
 
 	// Need new authentication
-	fmt.Println(cyan("🔐 Starting Spotify OAuth flow..."))
-	token, err = authenticate(ctx, auth)
+	if logger != nil {
+		logger.Log("Starting Spotify OAuth flow...", "info")
+	}
+
+	token, err = authenticate(ctx, auth, logger)
 	if err != nil {
 		return nil, fmt.Errorf("authentication failed: %w", err)
 	}
 
 	// Save token for future use
 	if err := saveToken(token); err != nil {
-		fmt.Printf("Warning: Could not cache token: %v\n", err)
+		if logger != nil {
+			logger.Log(fmt.Sprintf("Warning: Could not cache token: %v", err), "error")
+		}
 	}
 
 	httpClient := auth.Client(ctx, token)
 	client := spotify.New(httpClient)
 
-	fmt.Println(green("✅ Successfully authenticated with Spotify!"))
+	if logger != nil {
+		logger.Log("Successfully authenticated with Spotify!", "success")
+	}
 
 	return &Client{Client: client, auth: auth}, nil
 }
 
 // authenticate performs the OAuth flow
-func authenticate(ctx context.Context, auth *spotifyauth.Authenticator) (*oauth2.Token, error) {
+func authenticate(ctx context.Context, auth *spotifyauth.Authenticator, logger Logger) (*oauth2.Token, error) {
 	// Create a channel to receive the token
 	tokenChan := make(chan *oauth2.Token, 1)
 	errChan := make(chan error, 1)
@@ -155,14 +178,60 @@ func authenticate(ctx context.Context, auth *spotifyauth.Authenticator) (*oauth2
 	// Start server in goroutine
 	go func() {
 		if err := server.ListenAndServe(); err != http.ErrServerClosed {
-			errChan <- err
+			if strings.Contains(err.Error(), "address already in use") {
+				errChan <- fmt.Errorf("Port 8080 is busy. Please close other apps using it or kill previous playlistify instances: %w", err)
+			} else {
+				errChan <- err
+			}
 		}
 	}()
 
 	// Open browser for authentication
 	url := auth.AuthURL(state)
-	fmt.Printf("\n🌐 Please open this URL in your browser:\n\n%s\n\n", url)
-	fmt.Println("Waiting for authentication...")
+
+	// Actions: Open in browser and copy to clipboard
+	var actions []string
+
+	// Try to open in browser
+	if err := openBrowser(url); err == nil {
+		actions = append(actions, "Opened in your default browser")
+	}
+
+	// Try to copy to clipboard
+	if err := clipboard.WriteAll(url); err == nil {
+		actions = append(actions, "Copied URL to clipboard")
+	}
+
+	if logger != nil {
+		for _, action := range actions {
+			logger.Log(action, "info")
+		}
+
+		// If neither worked, print the URL
+		if len(actions) == 0 {
+			// Style the URL in a box as fallback
+			box := lipgloss.NewStyle().
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(lipgloss.Color("63")).
+				Padding(1).
+				Width(60).
+				Render(url)
+
+			logger.Log("Please open this URL in your browser:", "info")
+			logger.Log("\n"+box, "info")
+		}
+
+		logger.Log("Waiting for authentication...", "info")
+	} else {
+		for _, action := range actions {
+			fmt.Printf("ℹ️ %s\n", action)
+		}
+		if len(actions) == 0 {
+			fmt.Println("\n🌐 Please open this URL in your browser:")
+			fmt.Println(url)
+		}
+		fmt.Println("Waiting for authentication...")
+	}
 
 	// Wait for token or error
 	select {
@@ -175,6 +244,7 @@ func authenticate(ctx context.Context, auth *spotifyauth.Authenticator) (*oauth2
 	case err := <-errChan:
 		return nil, err
 	case <-ctx.Done():
+		server.Close()
 		return nil, ctx.Err()
 	}
 }
@@ -217,4 +287,21 @@ func (c *Client) GetUserID(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("failed to get current user: %w", err)
 	}
 	return user.ID, nil
+}
+
+func openBrowser(url string) error {
+	var cmd string
+	var args []string
+
+	switch runtime.GOOS {
+	case "windows":
+		cmd = "cmd"
+		args = []string{"/c", "start"}
+	case "darwin":
+		cmd = "open"
+	default: // "linux", "freebsd", "openbsd", "netbsd"
+		cmd = "xdg-open"
+	}
+	args = append(args, url)
+	return exec.Command(cmd, args...).Start()
 }

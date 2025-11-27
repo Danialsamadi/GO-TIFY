@@ -71,17 +71,19 @@ var menuKeys = MenuKeyMap{
 const (
 	MenuMain = iota
 	MenuSettings
+	MenuSettingsSpotify
+	MenuSettingsTelegram
 )
 
 type MenuModel struct {
-	List      list.Model
-	Help      help.Model
-	Keys      MenuKeyMap
-	Selected  string
-	Quitting  bool
-	menuState int
-	width     int
-	height    int
+	List       list.Model
+	Help       help.Model
+	Keys       MenuKeyMap
+	Selected   string
+	Quitting   bool
+	menuState  int
+	width      int
+	height     int
 }
 
 func NewMenuModel() MenuModel {
@@ -95,7 +97,7 @@ func NewMenuModel() MenuModel {
 	}
 
 	delegate := list.NewDefaultDelegate()
-
+	
 	// Custom styles
 	delegate.Styles.SelectedTitle = delegate.Styles.SelectedTitle.Foreground(lipgloss.Color("63")).BorderForeground(lipgloss.Color("63"))
 	delegate.Styles.SelectedDesc = delegate.Styles.SelectedDesc.Foreground(lipgloss.Color("247")).BorderForeground(lipgloss.Color("63"))
@@ -105,7 +107,7 @@ func NewMenuModel() MenuModel {
 	l.Styles.Title = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Background(lipgloss.Color("63")).Padding(0, 1)
 	l.SetShowHelp(false) // We use our own help
 	l.SetShowStatusBar(false)
-	l.SetFilteringEnabled(false)
+	l.SetFilteringEnabled(false) 
 
 	h := help.New()
 	h.Styles.ShortKey = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
@@ -139,16 +141,19 @@ func (m MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.Keys.Quit):
 			m.Quitting = true
 			return m, tea.Quit
-
+			
 		case key.Matches(msg, m.Keys.Back):
 			if m.menuState == MenuSettings {
 				m.setMainMenu()
 				return m, nil
+			} else if m.menuState == MenuSettingsSpotify || m.menuState == MenuSettingsTelegram {
+				m.setSettingsMenu()
+				return m, nil
 			}
-
+			
 		case key.Matches(msg, m.Keys.Help):
 			m.Help.ShowAll = !m.Help.ShowAll
-
+			
 		case key.Matches(msg, m.Keys.Enter):
 			if i, ok := m.List.SelectedItem().(MenuItem); ok {
 				if m.menuState == MenuMain {
@@ -164,7 +169,22 @@ func (m MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.setMainMenu()
 						return m, nil
 					}
-					// Return selection (spotify/telegram settings)
+					if i.id == "settings_spotify" {
+						m.setSpotifySettingsMenu()
+						return m, nil
+					}
+					if i.id == "settings_telegram" {
+						m.setTelegramSettingsMenu()
+						return m, nil
+					}
+					// Should not happen
+					m.Selected = i.id
+					return m, nil
+				} else if m.menuState == MenuSettingsSpotify || m.menuState == MenuSettingsTelegram {
+					if i.id == "back" {
+						m.setSettingsMenu()
+						return m, nil
+					}
 					m.Selected = i.id
 					return m, nil
 				}
@@ -200,6 +220,32 @@ func (m *MenuModel) setSettingsMenu() {
 	m.List.SetItems(items)
 	m.List.Title = "⚙️ Settings"
 	m.menuState = MenuSettings
+	m.List.ResetSelected()
+}
+
+func (m *MenuModel) setSpotifySettingsMenu() {
+	items := []list.Item{
+		MenuItem{title: "Edit Credentials", description: "Set Client ID and Secret", id: "spotify_edit"},
+		MenuItem{title: "Login / Test", description: "Authenticate and test connection", id: "spotify_login"},
+		MenuItem{title: "Logout", description: "Clear cached token", id: "spotify_logout"},
+		MenuItem{title: "Return", description: "Go back", id: "back"},
+	}
+	m.List.SetItems(items)
+	m.List.Title = "🟢 Spotify Settings"
+	m.menuState = MenuSettingsSpotify
+	m.List.ResetSelected()
+}
+
+func (m *MenuModel) setTelegramSettingsMenu() {
+	items := []list.Item{
+		MenuItem{title: "Edit Credentials", description: "Set API ID, Hash, Phone", id: "telegram_edit"},
+		MenuItem{title: "Login / Test", description: "Authenticate and test connection", id: "telegram_login"},
+		MenuItem{title: "Logout", description: "Clear session file", id: "telegram_logout"},
+		MenuItem{title: "Return", description: "Go back", id: "back"},
+	}
+	m.List.SetItems(items)
+	m.List.Title = "🔵 Telegram Settings"
+	m.menuState = MenuSettingsTelegram
 	m.List.ResetSelected()
 }
 

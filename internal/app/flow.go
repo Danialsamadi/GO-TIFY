@@ -21,13 +21,13 @@ type Config struct {
 }
 
 // RunFlow executes the scrape and/or playlist creation flow
-func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, doScrape bool, doPlaylist bool) error {
+func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, authHandler telegram.AuthInputHandler, doScrape bool, doPlaylist bool) error {
 	// --- Scrape Phase ---
 	if doScrape {
 		if logger != nil {
 			logger.Log("Starting Telegram Scraper...", "info")
 		}
-		
+
 		// Get Telegram credentials
 		apiID, err := strconv.Atoi(os.Getenv("TELEGRAM_API_ID"))
 		if err != nil {
@@ -49,20 +49,25 @@ func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, doScrape b
 		if err != nil {
 			return fmt.Errorf("failed to initialize database: %w", err)
 		}
-		
+
 		// Create scraper
 		scraper := telegram.NewScraper(apiID, apiHash, phone, db)
-		
+
+		// Set auth handler if provided
+		if authHandler != nil {
+			scraper.SetAuthHandler(authHandler)
+		}
+
 		scrapeCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 		defer cancel()
-		
+
 		if err := scraper.ScrapeChannel(scrapeCtx, cfg.ChannelUsername, logger); err != nil {
 			db.Close()
 			return fmt.Errorf("scraping failed: %w", err)
 		}
-		
+
 		db.Close() // Close DB connection from scraping
-		
+
 		if logger != nil {
 			logger.Log("Scraping finished", "success")
 		}
@@ -125,7 +130,8 @@ func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, doScrape b
 		if logger != nil {
 			logger.Log("Connecting to Spotify...", "info")
 		}
-		spotifyClient, err := spotify.NewClient(ctx, clientID, clientSecret, redirectURI)
+		// Pass logger here!
+		spotifyClient, err := spotify.NewClient(ctx, clientID, clientSecret, redirectURI, logger)
 		if err != nil {
 			return fmt.Errorf("failed to create Spotify client: %w", err)
 		}
@@ -159,21 +165,21 @@ func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, doScrape b
 			if logger != nil {
 				logger.Progress(0, "Starting search...")
 			}
-			
+
 			uris, results, err := spotifyClient.SearchAndMatch(ctx, tracks, config, func(processed, total, found, notFound, errors int, currentTrack string) {
 				if logger != nil {
 					pct := float64(processed) / float64(total)
-					
+
 					// Truncate track name
 					if len(currentTrack) > 30 {
 						currentTrack = currentTrack[:27] + "..."
 					}
-					
+
 					msg := fmt.Sprintf("Searching: %s", currentTrack)
 					logger.Progress(pct, msg)
 				}
 			})
-			
+
 			if err != nil {
 				return fmt.Errorf("failed to search tracks: %w", err)
 			}
@@ -194,7 +200,7 @@ func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, doScrape b
 					}
 				}
 			}
-			
+
 			// Refresh allTracks
 			allTracks, err = db.GetTracksForPlaylist(channel.ID)
 			if err != nil {
@@ -213,7 +219,7 @@ func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, doScrape b
 				allURIs = append(allURIs, t.SpotifyURI.String)
 			}
 		}
-		
+
 		if logger != nil {
 			logger.Log(fmt.Sprintf("Total tracks for playlist: %d", len(allURIs)), "info")
 		}
@@ -240,7 +246,7 @@ func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, doScrape b
 		if logger != nil {
 			logger.Log("Updating playlist...", "info")
 		}
-		
+
 		playlistID, err := spotifyClient.CreateOrUpdatePlaylist(ctx, userID, existingPlaylistID, playlistConfig, allURIs)
 		if err != nil {
 			return fmt.Errorf("failed to create playlist: %w", err)
@@ -267,7 +273,6 @@ func RunFlow(ctx context.Context, cfg Config, logger telegram.Logger, doScrape b
 			logger.Log(fmt.Sprintf("Playlist URL: https://open.spotify.com/playlist/%s", playlistID), "success")
 		}
 	}
-	
+
 	return nil
 }
-

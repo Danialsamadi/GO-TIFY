@@ -25,6 +25,12 @@ type Logger interface {
 	Progress(percent float64, msg string)
 }
 
+// AuthInputHandler interface for handling auth inputs (code, password)
+type AuthInputHandler interface {
+	AskCode() (string, error)
+	AskPassword() (string, error)
+}
+
 // Scraper handles Telegram channel scraping
 type Scraper struct {
 	apiID       int
@@ -32,6 +38,7 @@ type Scraper struct {
 	phone       string
 	sessionPath string
 	db          *database.DB
+	authHandler AuthInputHandler
 }
 
 // NewScraper creates a new Telegram scraper
@@ -45,35 +52,95 @@ func NewScraper(apiID int, apiHash, phone string, db *database.DB) *Scraper {
 	}
 }
 
-// terminalAuth implements auth.UserAuthenticator for terminal-based auth
-type terminalAuth struct {
-	phone string
+// SetAuthHandler sets a custom auth input handler
+func (s *Scraper) SetAuthHandler(handler AuthInputHandler) {
+	s.authHandler = handler
 }
 
-func (a terminalAuth) Phone(_ context.Context) (string, error) {
+// interactiveAuth implements auth.UserAuthenticator
+type interactiveAuth struct {
+	phone   string
+	handler AuthInputHandler
+}
+
+func (a interactiveAuth) Phone(_ context.Context) (string, error) {
 	return a.phone, nil
 }
 
-func (a terminalAuth) Password(_ context.Context) (string, error) {
+func (a interactiveAuth) Password(_ context.Context) (string, error) {
+	if a.handler != nil {
+		return a.handler.AskPassword()
+	}
+	// Fallback to terminal
 	fmt.Print("Enter 2FA password: ")
 	reader := bufio.NewReader(os.Stdin)
 	password, _ := reader.ReadString('\n')
 	return strings.TrimSpace(password), nil
 }
 
-func (a terminalAuth) Code(_ context.Context, _ *tg.AuthSentCode) (string, error) {
+func (a interactiveAuth) Code(_ context.Context, _ *tg.AuthSentCode) (string, error) {
+	if a.handler != nil {
+		return a.handler.AskCode()
+	}
+	// Fallback to terminal
 	fmt.Print("Enter the code: ")
 	reader := bufio.NewReader(os.Stdin)
 	code, _ := reader.ReadString('\n')
 	return strings.TrimSpace(code), nil
 }
 
-func (a terminalAuth) SignUp(_ context.Context) (auth.UserInfo, error) {
+func (a interactiveAuth) SignUp(_ context.Context) (auth.UserInfo, error) {
 	return auth.UserInfo{}, fmt.Errorf("sign up is not supported")
 }
 
-func (a terminalAuth) AcceptTermsOfService(_ context.Context, tos tg.HelpTermsOfService) error {
+func (a interactiveAuth) AcceptTermsOfService(_ context.Context, tos tg.HelpTermsOfService) error {
 	return nil
+}
+
+// Authenticate only performs authentication
+func (s *Scraper) Authenticate(ctx context.Context, logger Logger) error {
+	if logger != nil {
+		logger.Log("Starting Telegram authentication...", "info")
+	}
+
+	sessionStorage := &session.FileStorage{
+		Path: s.sessionPath,
+	}
+
+	client := telegram.NewClient(s.apiID, s.apiHash, telegram.Options{
+		SessionStorage: sessionStorage,
+	})
+
+	return client.Run(ctx, func(ctx context.Context) error {
+		status, err := client.Auth().Status(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to get auth status: %w", err)
+		}
+
+		if !status.Authorized {
+			if logger != nil {
+				logger.Log("Not authenticated, starting login flow...", "info")
+			}
+
+			flow := auth.NewFlow(
+				interactiveAuth{phone: s.phone, handler: s.authHandler},
+				auth.SendCodeOptions{},
+			)
+
+			if err := client.Auth().IfNecessary(ctx, flow); err != nil {
+				return fmt.Errorf("auth failed: %w", err)
+			}
+
+			if logger != nil {
+				logger.Log("Successfully authenticated!", "success")
+			}
+		} else {
+			if logger != nil {
+				logger.Log("Already authenticated", "success")
+			}
+		}
+		return nil
+	})
 }
 
 // ScrapeChannel scrapes audio messages from a Telegram channel
@@ -82,18 +149,15 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 		logger.Log(fmt.Sprintf("Starting Telegram scraper for channel: %s", channelUsername), "info")
 	}
 
-	// Create session storage
 	sessionStorage := &session.FileStorage{
 		Path: s.sessionPath,
 	}
 
-	// Create client
 	client := telegram.NewClient(s.apiID, s.apiHash, telegram.Options{
 		SessionStorage: sessionStorage,
 	})
 
 	return client.Run(ctx, func(ctx context.Context) error {
-		// Check if already authenticated
 		status, err := client.Auth().Status(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to get auth status: %w", err)
@@ -107,14 +171,14 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			}
 
 			flow := auth.NewFlow(
-				terminalAuth{phone: s.phone},
+				interactiveAuth{phone: s.phone, handler: s.authHandler},
 				auth.SendCodeOptions{},
 			)
-			
+
 			if err := client.Auth().IfNecessary(ctx, flow); err != nil {
 				return fmt.Errorf("auth failed: %w", err)
 			}
-			
+
 			if logger != nil {
 				logger.Log("Successfully authenticated!", "success")
 			} else {
@@ -128,11 +192,10 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 
 		api := client.API()
 
-		// Resolve channel username
 		if logger != nil {
 			logger.Log(fmt.Sprintf("Resolving channel @%s...", channelUsername), "info")
 		}
-		
+
 		resolved, err := api.ContactsResolveUsername(ctx, channelUsername)
 		if err != nil {
 			return fmt.Errorf("failed to resolve channel: %w", err)
@@ -158,7 +221,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			logger.Log(fmt.Sprintf("Found channel: %s (ID: %d)", channel.Title, channel.ID), "success")
 		}
 
-		// Get channel full info for description and subscribers
 		fullChannel, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{
 			ChannelID:  channel.ID,
 			AccessHash: channel.AccessHash,
@@ -178,7 +240,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			}
 		}
 
-		// Download channel profile picture
 		profilePath := "image.png"
 		if channel.Photo != nil {
 			if err := s.downloadChannelPhoto(ctx, api, channel, profilePath); err != nil {
@@ -192,7 +253,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			}
 		}
 
-		// Create or update channel in database
 		channelInfo := models.ChannelInfo{
 			TelegramID:         channel.ID,
 			Username:           channelUsername,
@@ -207,7 +267,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			return fmt.Errorf("failed to create channel record: %w", err)
 		}
 
-		// Get last processed message ID for incremental scraping
 		lastMessageID, err := s.db.GetLastMessageID(channelID)
 		if err != nil {
 			return fmt.Errorf("failed to get last message ID: %w", err)
@@ -223,7 +282,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			}
 		}
 
-		// Fetch messages
 		inputChannel := &tg.InputChannel{
 			ChannelID:  channel.ID,
 			AccessHash: channel.AccessHash,
@@ -265,14 +323,12 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 				break
 			}
 
-			newTracksInBatch := 0
 			for _, msgClass := range msgList {
 				msg, ok := msgClass.(*tg.Message)
 				if !ok {
 					continue
 				}
 
-				// Check if we've reached already processed messages
 				if msg.ID <= int(lastMessageID) {
 					if logger != nil {
 						logger.Log("Reached already processed messages", "success")
@@ -283,15 +339,12 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 				offsetID = msg.ID
 				totalProcessed++
 
-				// Check if message has audio
 				track := s.extractAudioMetadata(msg, inputChannel)
 				if track != nil {
 					allTracks = append(allTracks, *track)
-					newTracksInBatch++
 					if logger != nil {
 						msg := fmt.Sprintf("Found %d tracks...", len(allTracks))
-						// We don't know total, so we just pulse or update message
-						logger.Progress(0, msg) 
+						logger.Progress(0, msg)
 					}
 				}
 			}
@@ -300,7 +353,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 				break
 			}
 
-			// Small delay to avoid rate limiting
 			time.Sleep(100 * time.Millisecond)
 		}
 
@@ -317,7 +369,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			return nil
 		}
 
-		// Insert tracks into database
 		inserted, err := s.db.InsertMusicTracks(channelID, allTracks)
 		if err != nil {
 			return fmt.Errorf("failed to insert tracks: %w", err)
@@ -327,7 +378,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			logger.Log(fmt.Sprintf("Inserted %d new tracks into database", inserted), "success")
 		}
 
-		// Detect duplicates
 		duplicates, err := s.db.DetectDuplicates(channelID, 0.9)
 		if err != nil {
 			if logger != nil {
@@ -339,7 +389,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			}
 		}
 
-		// Export to JSON for compatibility
 		if err := s.exportToJSON(channelID, "musics.json"); err != nil {
 			if logger != nil {
 				logger.Log(fmt.Sprintf("Warning: Could not export to JSON: %v", err), "error")
@@ -350,7 +399,6 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 			}
 		}
 
-		// Print stats
 		stats, err := s.db.GetChannelStats(channelID)
 		if err == nil && logger != nil {
 			logger.Log(fmt.Sprintf("Stats: %d tracks, %d artists", stats.TotalTracks, stats.UniqueArtists), "info")
@@ -360,6 +408,7 @@ func (s *Scraper) ScrapeChannel(ctx context.Context, channelUsername string, log
 	})
 }
 
+// ... rest of methods (extractAudioMetadata, downloadChannelPhoto, exportToJSON, formatDuration) ...
 // extractAudioMetadata extracts audio metadata from a message
 func (s *Scraper) extractAudioMetadata(msg *tg.Message, channel *tg.InputChannel) *models.Track {
 	if msg.Media == nil {
