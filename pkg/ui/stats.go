@@ -61,7 +61,24 @@ func RunStatsViewer(db *database.DB) error {
 	}
 
 	if len(channels) == 0 {
-		fmt.Println(boxStyle.Render("No channels found in database.\nRun 'gotify sync --channel <name>' to scrape a channel first."))
+		var ok bool = true
+		noChannelsForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewNote().
+					Title("No Channels Found").
+					Description("Run 'gotify sync --channel <name>' to scrape a channel first."),
+				huh.NewConfirm().
+					Title("Continue").
+					Affirmative("OK").
+					Negative("Cancel").
+					Value(&ok),
+			),
+		).WithTheme(huh.ThemeDracula())
+
+		err := noChannelsForm.Run()
+		if err != nil {
+			return err
+		}
 		return nil
 	}
 
