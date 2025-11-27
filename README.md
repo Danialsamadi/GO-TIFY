@@ -1,26 +1,28 @@
-# 🎵 Playlistify
+# Playlistify
 
-**Create Spotify playlists from Telegram music channels.**
+Create Spotify playlists from Telegram music channels.
 
 Playlistify scrapes audio metadata from Telegram channels and automatically creates curated Spotify playlists with matching tracks.
 
-## ✨ Features
+## Features
 
-- 📡 **Telegram Scraping**: Extract audio metadata from any Telegram channel
-- 🔄 **Incremental Updates**: Only process new messages on subsequent runs
-- 🎯 **Smart Matching**: Fuzzy string matching with configurable similarity threshold
-- ⚡ **Concurrent Search**: Parallel Spotify searches with rate limiting
-- 🗄️ **Local Storage**: SQLite database for offline data persistence
-- 🖼️ **Cover Art**: Automatically uses channel profile picture as playlist cover
-- 📊 **Statistics**: View detailed channel and playlist statistics
+- **Telegram Scraping**: Extract audio metadata from any Telegram channel
+- **Incremental Updates**: Only process new messages on subsequent runs
+- **Smart Matching**: Fuzzy string matching with configurable similarity threshold
+- **Concurrent Search**: Parallel Spotify searches with rate limiting
+- **Local Storage**: SQLite database for offline data persistence
+- **Cover Art**: Automatically uses channel profile picture as playlist cover
+- **Statistics**: View detailed channel and playlist statistics
+- **Interactive TUI**: Full terminal user interface with menus and settings management
+- **2FA Support**: Handles Telegram two-factor authentication
 
-## 📋 Prerequisites
+## Prerequisites
 
 - Go 1.21 or later
 - Telegram API credentials (get from [my.telegram.org](https://my.telegram.org/apps))
 - Spotify Developer credentials (get from [developer.spotify.com](https://developer.spotify.com/dashboard))
 
-## 🚀 Installation
+## Installation
 
 ### From Source
 
@@ -44,7 +46,7 @@ This project uses `go-sqlite3` which requires CGO. Make sure you have a C compil
 - **Linux**: `sudo apt install gcc` or equivalent
 - **Windows**: Install MinGW-w64
 
-## ⚙️ Configuration
+## Configuration
 
 1. Copy the example environment file:
 
@@ -80,17 +82,34 @@ SPOTIFY_REDIRECT_URI=http://127.0.0.1:8080/callback
 3. Add `http://127.0.0.1:8080/callback` to Redirect URIs
 4. Copy the Client ID and Client Secret
 
-## 📖 Usage
+## Usage
 
-### Scrape a Telegram Channel
+### Interactive Mode
+
+Simply run without arguments to launch the interactive TUI:
+
+```bash
+./playlistify
+```
+
+This opens a menu where you can:
+- Sync (scrape + create playlist)
+- Scrape only
+- Create playlist only
+- View statistics
+- Manage settings (Spotify/Telegram credentials)
+
+### Command Line Mode
+
+#### Scrape a Telegram Channel
 
 ```bash
 ./playlistify scrape --channel myMusicChannel
 ```
 
-On first run, you'll be prompted to authenticate with Telegram via SMS code.
+On first run, you will be prompted to authenticate with Telegram via SMS code (and 2FA password if enabled).
 
-### Create Spotify Playlist
+#### Create Spotify Playlist
 
 ```bash
 ./playlistify playlist --channel myMusicChannel
@@ -98,7 +117,7 @@ On first run, you'll be prompted to authenticate with Telegram via SMS code.
 
 On first run, a browser window will open for Spotify OAuth authentication.
 
-### All-in-One Sync
+#### All-in-One Sync
 
 ```bash
 ./playlistify sync --channel myMusicChannel
@@ -106,7 +125,7 @@ On first run, a browser window will open for Spotify OAuth authentication.
 
 This scrapes the channel and creates/updates the playlist in one command.
 
-### View Statistics
+#### View Statistics
 
 ```bash
 ./playlistify stats --channel myMusicChannel
@@ -116,21 +135,24 @@ This scrapes the channel and creates/updates the playlist in one command.
 
 ```
 Flags:
-  -c, --channel string     Telegram channel username (required)
+  -c, --channel string     Telegram channel username
   -d, --db string          Path to SQLite database (default "data/playlistify.db")
   -t, --threshold float    Similarity threshold for matching (default 0.6)
   -w, --workers int        Number of concurrent Spotify search workers (default 5)
 ```
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 playlistify/
 ├── cmd/
-│   └── main.go              # CLI entry point
+│   └── main.go              # CLI entry point and TUI
 ├── internal/
+│   ├── app/
+│   │   ├── flow.go          # Core business logic
+│   │   └── env.go           # Environment file management
 │   ├── database/
-│   │   ├── sqlite.go        # Database connection & migrations
+│   │   ├── sqlite.go        # Database connection and migrations
 │   │   └── operations.go    # CRUD operations
 │   ├── telegram/
 │   │   └── scraper.go       # Telegram MTProto client
@@ -141,8 +163,13 @@ playlistify/
 │   └── models/
 │       └── models.go        # Data structures
 ├── pkg/
-│   └── similarity/
-│       └── matcher.go       # String similarity algorithms
+│   ├── similarity/
+│   │   └── matcher.go       # String similarity algorithms
+│   └── ui/
+│       ├── menu.go          # TUI menu component
+│       ├── progress.go      # TUI progress component
+│       ├── input.go         # TUI input component
+│       └── form.go          # TUI form component
 ├── data/
 │   └── playlistify.db       # SQLite database (auto-created)
 ├── .env                     # Environment variables
@@ -152,7 +179,7 @@ playlistify/
 └── README.md
 ```
 
-## 🗄️ Database Schema
+## Database Schema
 
 The application uses SQLite with the following tables:
 
@@ -161,41 +188,45 @@ The application uses SQLite with the following tables:
 - **playlists**: Spotify playlist records
 - **track_duplicates**: Detected duplicate relationships
 
-## 🔧 How It Works
+## How It Works
 
 1. **Scraping**: Connects to Telegram using MTProto protocol and iterates through channel messages
 2. **Metadata Extraction**: Extracts artist, title, duration, and other audio metadata
 3. **Duplicate Detection**: Uses string similarity to identify duplicate tracks
 4. **Spotify Search**: Searches Spotify for each track using concurrent workers
-5. **Fuzzy Matching**: Compares search results using Levenshtein/SequenceMatcher algorithms
+5. **Fuzzy Matching**: Compares search results using Levenshtein distance algorithm
 6. **Playlist Creation**: Creates or updates the Spotify playlist with matched tracks
 
-## 🎯 Similarity Threshold
+## Similarity Threshold
 
 The `--threshold` flag controls how strictly tracks are matched:
 
-- `0.9+`: Very strict, only near-exact matches
-- `0.7-0.9`: Balanced, good for most use cases
-- `0.5-0.7`: Lenient, may include some false positives
-- `< 0.5`: Very lenient, not recommended
+| Range | Description |
+|-------|-------------|
+| 0.9+  | Very strict, only near-exact matches |
+| 0.7-0.9 | Balanced, good for most use cases |
+| 0.5-0.7 | Lenient, may include some false positives |
+| < 0.5 | Very lenient, not recommended |
 
 Default is `0.6` which provides a good balance between accuracy and coverage.
 
-## 📤 Output Files
+## Output Files
 
-- `data/playlistify.db`: SQLite database with all scraped data
-- `musics.json`: JSON export for backward compatibility
-- `image.png`: Channel profile picture (used as playlist cover)
-- `.telegram_session`: Cached Telegram session
-- `.spotify_cache`: Cached Spotify OAuth token
+| File | Description |
+|------|-------------|
+| `data/playlistify.db` | SQLite database with all scraped data |
+| `musics.json` | JSON export for backward compatibility |
+| `image.png` | Channel profile picture (used as playlist cover) |
+| `.telegram_session` | Cached Telegram session |
+| `.spotify_cache` | Cached Spotify OAuth token |
 
-## 🐛 Troubleshooting
+## Troubleshooting
 
-### "FLOOD_WAIT" from Telegram
+### FLOOD_WAIT from Telegram
 
-This means you're sending too many requests. The application automatically handles this with backoff, but you may need to wait.
+This means you are sending too many requests. The application automatically handles this with backoff, but you may need to wait.
 
-### Spotify "429 Too Many Requests"
+### Spotify 429 Too Many Requests
 
 The application implements exponential backoff. If you still see issues, try reducing the `--workers` count.
 
@@ -209,18 +240,32 @@ The application implements exponential backoff. If you still see issues, try red
 
 Ensure you have a C compiler installed. On macOS: `xcode-select --install`
 
-## 📄 License
+### AUTH_RESTART from Telegram
 
-MIT License - see [LICENSE](LICENSE) for details.
+Delete the `.telegram_session` file and try again:
 
-## 🙏 Acknowledgments
+```bash
+rm .telegram_session
+```
+
+### Port 8080 is busy
+
+Another process is using port 8080. Kill it or close other applications:
+
+```bash
+lsof -t -i:8080 | xargs kill -9
+```
+
+## Dependencies
 
 - [gotd/td](https://github.com/gotd/td) - Telegram MTProto client
 - [zmb3/spotify](https://github.com/zmb3/spotify) - Spotify Web API wrapper
-- [fatih/color](https://github.com/fatih/color) - Terminal colors
+- [charmbracelet/bubbletea](https://github.com/charmbracelet/bubbletea) - Terminal UI framework
+- [charmbracelet/bubbles](https://github.com/charmbracelet/bubbles) - TUI components
+- [charmbracelet/lipgloss](https://github.com/charmbracelet/lipgloss) - Terminal styling
 - [spf13/cobra](https://github.com/spf13/cobra) - CLI framework
+- [mattn/go-sqlite3](https://github.com/mattn/go-sqlite3) - SQLite driver
 
----
+## License
 
-**Made with ❤️ for music lovers**
-
+MIT License - see [LICENSE](LICENSE) for details.
