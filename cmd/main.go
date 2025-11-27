@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/danielsamadi/playlistify/internal/app"
 	"github.com/danielsamadi/playlistify/internal/database"
@@ -103,7 +104,8 @@ type RootModel struct {
 	Menu           ui.MenuModel
 	Input          ui.InputModel
 	Progress       ui.Model
-	State          int // 0: Menu, 1: Progress, 2: Input
+	SettingsForm   ui.FormModel
+	State          int // 0: Menu, 1: Progress, 2: Input, 3: SettingsForm
 	Config         app.Config
 	SelectedAction string
 }
@@ -126,24 +128,50 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.SelectedAction = m.Menu.Selected
 			m.Menu.Selected = "" // Reset selection
 			
-			// For settings, we might want to just show a log or different view
-			if m.SelectedAction == "settings_spotify" || m.SelectedAction == "settings_telegram" {
-				// Go to Progress/Log view to show "Not implemented" for now
-				m.State = 1
-				m.Progress = ui.NewModel()
+			// Settings Actions
+			if m.SelectedAction == "settings_spotify" {
+				m.State = 3
 				
-				// Just print a message
-				go func() {
-					m.Progress.Log("Settings editor not yet implemented.", "info")
-					if m.SelectedAction == "settings_spotify" {
-						m.Progress.Log("Please edit .env file for Spotify credentials.", "info")
-					} else {
-						m.Progress.Log("Please edit .env file for Telegram credentials.", "info")
-					}
-					m.Progress.SendDone()
-				}()
+				tiID := textinput.New()
+				tiID.SetValue(os.Getenv("SPOTIFY_CLIENT_ID"))
 				
-				return m, m.Progress.Init()
+				tiSecret := textinput.New()
+				tiSecret.SetValue(os.Getenv("SPOTIFY_CLIENT_SECRET"))
+				tiSecret.EchoMode = textinput.EchoPassword
+				
+				tiURI := textinput.New()
+				tiURI.SetValue(os.Getenv("SPOTIFY_REDIRECT_URI"))
+				if tiURI.Value() == "" {
+					tiURI.SetValue("http://127.0.0.1:8080/callback")
+				}
+
+				m.SettingsForm = ui.NewFormModel("Spotify Credentials", []ui.FormField{
+					{Label: "Client ID", Key: "SPOTIFY_CLIENT_ID", Input: tiID},
+					{Label: "Client Secret", Key: "SPOTIFY_CLIENT_SECRET", Input: tiSecret},
+					{Label: "Redirect URI", Key: "SPOTIFY_REDIRECT_URI", Input: tiURI},
+				})
+				return m, m.SettingsForm.Init()
+			}
+			
+			if m.SelectedAction == "settings_telegram" {
+				m.State = 3
+				
+				tiID := textinput.New()
+				tiID.SetValue(os.Getenv("TELEGRAM_API_ID"))
+				
+				tiHash := textinput.New()
+				tiHash.SetValue(os.Getenv("TELEGRAM_API_HASH"))
+				tiHash.EchoMode = textinput.EchoPassword
+				
+				tiPhone := textinput.New()
+				tiPhone.SetValue(os.Getenv("TELEGRAM_PHONE"))
+
+				m.SettingsForm = ui.NewFormModel("Telegram Credentials", []ui.FormField{
+					{Label: "API ID", Key: "TELEGRAM_API_ID", Input: tiID},
+					{Label: "API Hash", Key: "TELEGRAM_API_HASH", Input: tiHash},
+					{Label: "Phone Number", Key: "TELEGRAM_PHONE", Input: tiPhone},
+				})
+				return m, m.SettingsForm.Init()
 			}
 
 			// Check if we need input (only for functional actions)
@@ -158,12 +186,11 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 
-	case 2: // Input
+	case 2: // Input (Channel Name)
 		newInput, cmd := m.Input.Update(msg)
 		m.Input = newInput.(ui.InputModel)
 		
 		if m.Input.Quitting {
-			// Go back to menu
 			m.State = 0
 			return m, nil
 		}
@@ -178,13 +205,47 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 		
+	case 3: // Settings Form
+		newForm, cmd := m.SettingsForm.Update(msg)
+		m.SettingsForm = newForm.(ui.FormModel)
+		
+		if m.SettingsForm.Quitting {
+			m.State = 0
+			return m, nil
+		}
+		
+		if m.SettingsForm.Done {
+			// Save to .env
+			err := app.UpdateEnv(m.SettingsForm.Values)
+			if err != nil {
+				// Show error via progress/log view? or just panic for now/log to stdout
+				// Let's use progress view to show result momentarily
+				m.State = 1
+				m.Progress = ui.NewModel()
+				go func() {
+					m.Progress.Log(fmt.Sprintf("Failed to save settings: %v", err), "error")
+					m.Progress.SendDone()
+				}()
+				return m, m.Progress.Init()
+			}
+			
+			// Show success
+			m.State = 1
+			m.Progress = ui.NewModel()
+			go func() {
+				m.Progress.Log("Settings saved successfully!", "success")
+				m.Progress.SendDone()
+			}()
+			return m, m.Progress.Init()
+		}
+		return m, cmd
+
 	case 1: // Progress
 		newProg, cmd := m.Progress.Update(msg)
 		m.Progress = newProg.(ui.Model)
 		
 		if m.Progress.Quitting {
 			// Return to menu instead of quitting app entirely?
-			// The user can quit from menu.
 			m.State = 0
 			return m, nil
 		}
@@ -254,6 +315,8 @@ func (m RootModel) View() string {
 		return m.Menu.View()
 	case 2:
 		return m.Input.View()
+	case 3:
+		return m.SettingsForm.View()
 	default:
 		return m.Progress.View()
 	}

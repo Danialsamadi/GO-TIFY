@@ -74,14 +74,14 @@ const (
 )
 
 type MenuModel struct {
-	List       list.Model
-	Help       help.Model
-	Keys       MenuKeyMap
-	Selected   string
-	Quitting   bool
-	menuState  int
-	width      int
-	height     int
+	List      list.Model
+	Help      help.Model
+	Keys      MenuKeyMap
+	Selected  string
+	Quitting  bool
+	menuState int
+	width     int
+	height    int
 }
 
 func NewMenuModel() MenuModel {
@@ -95,7 +95,7 @@ func NewMenuModel() MenuModel {
 	}
 
 	delegate := list.NewDefaultDelegate()
-	
+
 	// Custom styles
 	delegate.Styles.SelectedTitle = delegate.Styles.SelectedTitle.Foreground(lipgloss.Color("63")).BorderForeground(lipgloss.Color("63"))
 	delegate.Styles.SelectedDesc = delegate.Styles.SelectedDesc.Foreground(lipgloss.Color("247")).BorderForeground(lipgloss.Color("63"))
@@ -105,7 +105,7 @@ func NewMenuModel() MenuModel {
 	l.Styles.Title = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Background(lipgloss.Color("63")).Padding(0, 1)
 	l.SetShowHelp(false) // We use our own help
 	l.SetShowStatusBar(false)
-	l.SetFilteringEnabled(false) 
+	l.SetFilteringEnabled(false)
 
 	h := help.New()
 	h.Styles.ShortKey = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
@@ -139,16 +139,16 @@ func (m MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.Keys.Quit):
 			m.Quitting = true
 			return m, tea.Quit
-			
+
 		case key.Matches(msg, m.Keys.Back):
 			if m.menuState == MenuSettings {
 				m.setMainMenu()
 				return m, nil
 			}
-			
+
 		case key.Matches(msg, m.Keys.Help):
 			m.Help.ShowAll = !m.Help.ShowAll
-			
+
 		case key.Matches(msg, m.Keys.Enter):
 			if i, ok := m.List.SelectedItem().(MenuItem); ok {
 				if m.menuState == MenuMain {
