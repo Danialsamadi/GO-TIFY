@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/help"
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
@@ -21,36 +23,55 @@ var (
 	docStyle = lipgloss.NewStyle().Margin(1, 2)
 )
 
-// ProgressMsg indicates a progress update
+// Keys
+type ProgressKeyMap struct {
+	Quit key.Binding
+}
+
+func (k ProgressKeyMap) ShortHelp() []key.Binding {
+	return []key.Binding{k.Quit}
+}
+
+func (k ProgressKeyMap) FullHelp() [][]key.Binding {
+	return [][]key.Binding{{k.Quit}}
+}
+
+var progressKeys = ProgressKeyMap{
+	Quit: key.NewBinding(
+		key.WithKeys("q", "ctrl+c"),
+		key.WithHelp("q", "quit"),
+	),
+}
+
+// Messages
 type ProgressMsg struct {
 	Percentage float64
 	Message    string
 }
 
-// LogMsg appends a log line
 type LogMsg struct {
 	Message string
 	Type    string // "info", "success", "error"
 }
 
-// QuitMsg indicates the program should quit immediately with an error
 type QuitMsg struct{
 	Err error
 }
 
-// DoneMsg indicates the process finished successfully
 type DoneMsg struct{}
 
 type Model struct {
 	spinner  spinner.Model
 	progress progress.Model
+	help     help.Model
+	keys     ProgressKeyMap
 	
 	// State
 	percent    float64
 	message    string
 	logs       []string
 	err        error
-	Quitting   bool // Exported
+	Quitting   bool 
 	done       bool
 	
 	// External channel to receive updates
@@ -68,9 +89,15 @@ func NewModel() Model {
 	s.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("63"))
 	s.Spinner = spinner.Dot
 	
+	h := help.New()
+	h.Styles.ShortKey = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	h.Styles.ShortDesc = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+
 	return Model{
 		spinner:  s,
 		progress: p,
+		help:     h,
+		keys:     progressKeys,
 		Updates:  make(chan interface{}),
 	}
 }
@@ -90,8 +117,11 @@ func waitForUpdate(updates chan interface{}) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.help.Width = msg.Width
+		
 	case tea.KeyMsg:
-		if msg.String() == "ctrl+c" || msg.String() == "q" {
+		if key.Matches(msg, m.keys.Quit) {
 			m.Quitting = true
 			return m, tea.Quit
 		}
@@ -121,7 +151,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, cmd)
 		}
 		
-		// Continue waiting for updates
 		cmds = append(cmds, waitForUpdate(m.Updates))
 		return m, tea.Batch(cmds...)
 		
@@ -144,7 +173,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		logLine := fmt.Sprintf("%s %s", style.Render(prefix), msg.Message)
 		m.logs = append(m.logs, logLine)
 		
-		// Keep only last 10 logs to avoid clutter
 		if len(m.logs) > 10 {
 			m.logs = m.logs[len(m.logs)-10:]
 		}
@@ -154,8 +182,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case DoneMsg:
 		m.done = true
 		m.message = "Done! Press 'q' to quit."
-		// Don't quit, just update state and stop waiting for updates if you want (or keep waiting for spurious ones)
-		return m, nil // No longer waiting for updates? Actually maybe we should just in case.
+		// Update help text for quit if needed, but 'q' is already quit
+		return m, nil
 		
 	case QuitMsg:
 		m.Quitting = true
@@ -206,11 +234,7 @@ func (m Model) View() string {
 	b.WriteString("  " + m.progress.View() + "\n\n")
 	
 	// Help
-	if m.done {
-		b.WriteString(successStyle.Render("  Press 'q' to exit"))
-	} else {
-		b.WriteString(subtleStyle.Render("  q: quit"))
-	}
+	b.WriteString("  " + m.help.View(m.keys))
 	
 	return docStyle.Render(b.String())
 }
