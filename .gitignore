@@ -1,5 +1,5 @@
 # Binaries
-playlistify
+gotify
 *.exe
 *.exe~
 *.dll

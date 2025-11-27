@@ -1,8 +1,8 @@
-# Playlistify
+# GoTify
 
 Create Spotify playlists from Telegram music channels.
 
-Playlistify scrapes audio metadata from Telegram channels and automatically creates curated Spotify playlists with matching tracks.
+GoTify scrapes audio metadata from Telegram channels and automatically creates curated Spotify playlists with matching tracks.
 
 ## Features
 
@@ -28,14 +28,14 @@ Playlistify scrapes audio metadata from Telegram channels and automatically crea
 
 ```bash
 # Clone the repository
-git clone https://github.com/danielsamadi/playlistify.git
-cd playlistify
+git clone https://github.com/danielsamadi/gotify.git
+cd gotify
 
 # Install dependencies
 go mod download
 
 # Build the application
-go build -o playlistify ./cmd/main.go
+go build -o gotify ./cmd/main.go
 ```
 
 ### CGO Note
@@ -89,7 +89,7 @@ SPOTIFY_REDIRECT_URI=http://127.0.0.1:8080/callback
 Simply run without arguments to launch the interactive TUI:
 
 ```bash
-./playlistify
+./gotify
 ```
 
 This opens a menu where you can:
@@ -104,7 +104,7 @@ This opens a menu where you can:
 #### Scrape a Telegram Channel
 
 ```bash
-./playlistify scrape --channel myMusicChannel
+./gotify scrape --channel myMusicChannel
 ```
 
 On first run, you will be prompted to authenticate with Telegram via SMS code (and 2FA password if enabled).
@@ -112,7 +112,7 @@ On first run, you will be prompted to authenticate with Telegram via SMS code (a
 #### Create Spotify Playlist
 
 ```bash
-./playlistify playlist --channel myMusicChannel
+./gotify playlist --channel myMusicChannel
 ```
 
 On first run, a browser window will open for Spotify OAuth authentication.
@@ -120,7 +120,7 @@ On first run, a browser window will open for Spotify OAuth authentication.
 #### All-in-One Sync
 
 ```bash
-./playlistify sync --channel myMusicChannel
+./gotify sync --channel myMusicChannel
 ```
 
 This scrapes the channel and creates/updates the playlist in one command.
@@ -128,7 +128,7 @@ This scrapes the channel and creates/updates the playlist in one command.
 #### View Statistics
 
 ```bash
-./playlistify stats --channel myMusicChannel
+./gotify stats --channel myMusicChannel
 ```
 
 ### Command Options
@@ -144,7 +144,7 @@ Flags:
 ## Project Structure
 
 ```
-playlistify/
+gotify/
 ├── cmd/
 │   └── main.go              # CLI entry point and TUI
 ├── internal/
@@ -171,7 +171,7 @@ playlistify/
 │       ├── input.go         # TUI input component
 │       └── form.go          # TUI form component
 ├── data/
-│   └── playlistify.db       # SQLite database (auto-created)
+│   └── gotify.db            # SQLite database (auto-created)
 ├── .env                     # Environment variables
 ├── .env.example             # Example configuration
 ├── go.mod
@@ -214,7 +214,7 @@ Default is `0.6` which provides a good balance between accuracy and coverage.
 
 | File | Description |
 |------|-------------|
-| `data/playlistify.db` | SQLite database with all scraped data |
+| `data/gotify.db` | SQLite database with all scraped data |
 | `musics.json` | JSON export for backward compatibility |
 | `image.png` | Channel profile picture (used as playlist cover) |
 | `.telegram_session` | Cached Telegram session |

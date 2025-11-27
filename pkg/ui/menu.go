@@ -103,7 +103,7 @@ func NewMenuModel() MenuModel {
 	delegate.Styles.SelectedDesc = delegate.Styles.SelectedDesc.Foreground(lipgloss.Color("247")).BorderForeground(lipgloss.Color("63"))
 
 	l := list.New(items, delegate, 0, 0)
-	l.Title = "🎵 Playlistify"
+	l.Title = "🎵 GoTify"
 	l.Styles.Title = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Background(lipgloss.Color("63")).Padding(0, 1)
 	l.SetShowHelp(false) // We use our own help
 	l.SetShowStatusBar(false)
@@ -206,7 +206,7 @@ func (m *MenuModel) setMainMenu() {
 		MenuItem{title: "Settings", description: "Configure application", id: "settings"},
 	}
 	m.List.SetItems(items)
-	m.List.Title = "🎵 Playlistify"
+	m.List.Title = "🎵 GoTify"
 	m.menuState = MenuMain
 	m.List.ResetSelected()
 }

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danielsamadi/playlistify/internal/models"
-	"github.com/danielsamadi/playlistify/pkg/similarity"
+	"github.com/danielsamadi/gotify/internal/models"
+	"github.com/danielsamadi/gotify/pkg/similarity"
 )
 
 // GetOrCreateChannel gets an existing channel or creates a new one

@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/danielsamadi/playlistify/internal/database"
-	"github.com/danielsamadi/playlistify/internal/spotify"
-	"github.com/danielsamadi/playlistify/internal/telegram"
+	"github.com/danielsamadi/gotify/internal/database"
+	"github.com/danielsamadi/gotify/internal/spotify"
+	"github.com/danielsamadi/gotify/internal/telegram"
 )
 
 // Config holds application configuration

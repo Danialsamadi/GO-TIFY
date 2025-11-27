@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/danielsamadi/playlistify/internal/models"
-	"github.com/danielsamadi/playlistify/pkg/similarity"
+	"github.com/danielsamadi/gotify/internal/models"
+	"github.com/danielsamadi/gotify/pkg/similarity"
 	"github.com/zmb3/spotify/v2"
 )
 

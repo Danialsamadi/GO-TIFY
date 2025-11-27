@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danielsamadi/playlistify/internal/database"
-	"github.com/danielsamadi/playlistify/internal/models"
-	"github.com/danielsamadi/playlistify/pkg/similarity"
+	"github.com/danielsamadi/gotify/internal/database"
+	"github.com/danielsamadi/gotify/internal/models"
+	"github.com/danielsamadi/gotify/pkg/similarity"
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"

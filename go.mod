@@ -1,4 +1,4 @@
-module github.com/danielsamadi/playlistify
+module github.com/danielsamadi/gotify
 
 go 1.24.0
 

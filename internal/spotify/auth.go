@@ -20,7 +20,7 @@ import (
 
 const (
 	tokenCacheFile = ".spotify_cache"
-	state          = "playlistify-state"
+	state          = "gotify-state"
 )
 
 // Logger interface for logging updates
@@ -140,7 +140,7 @@ func authenticate(ctx context.Context, auth *spotifyauth.Authenticator, logger L
 			<!DOCTYPE html>
 			<html>
 			<head>
-				<title>Playlistify - Authentication Successful</title>
+				<title>GoTify - Authentication Successful</title>
 				<style>
 					body {
 						font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;

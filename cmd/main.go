@@ -8,11 +8,11 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/danielsamadi/playlistify/internal/app"
-	"github.com/danielsamadi/playlistify/internal/database"
-	"github.com/danielsamadi/playlistify/internal/spotify"
-	"github.com/danielsamadi/playlistify/internal/telegram"
-	"github.com/danielsamadi/playlistify/pkg/ui"
+	"github.com/danielsamadi/gotify/internal/app"
+	"github.com/danielsamadi/gotify/internal/database"
+	"github.com/danielsamadi/gotify/internal/spotify"
+	"github.com/danielsamadi/gotify/internal/telegram"
+	"github.com/danielsamadi/gotify/pkg/ui"
 	"github.com/fatih/color"
 	"github.com/joho/godotenv"
 	"github.com/spf13/cobra"
@@ -33,8 +33,8 @@ func main() {
 	_ = godotenv.Load()
 
 	rootCmd := &cobra.Command{
-		Use:     "playlistify",
-		Short:   "🎵 Playlistify - Create Spotify playlists from Telegram channels",
+		Use:     "gotify",
+		Short:   "GoTify - Create Spotify playlists from Telegram channels",
 		Long:    banner(),
 		Version: version,
 		RunE:    runRoot,
@@ -44,7 +44,7 @@ func main() {
 	rootCmd.PersistentFlags().StringVarP(&channelUsername, "channel", "c", "", "Telegram channel username")
 	rootCmd.PersistentFlags().Float64VarP(&similarityThreshold, "threshold", "t", 0.6, "Similarity threshold for track matching")
 	rootCmd.PersistentFlags().IntVarP(&workerCount, "workers", "w", 5, "Number of concurrent workers for Spotify search")
-	rootCmd.PersistentFlags().StringVarP(&dbPath, "db", "d", "data/playlistify.db", "Path to SQLite database")
+	rootCmd.PersistentFlags().StringVarP(&dbPath, "db", "d", "data/gotify.db", "Path to SQLite database")
 
 	// Scrape command
 	scrapeCmd := &cobra.Command{
@@ -87,17 +87,17 @@ func banner() string {
 	
 	return fmt.Sprintf(`
 %s
-   ____  __              ___      __  _ ____     
-  / __ \/ /___ ___  __  / (_)____/ /_(_) __/_  __
- / /_/ / / __ '/ / / / / / / ___/ __/ / /_/ / / /
-/ ____/ / /_/ / /_/ / / / (__  ) /_/ / __/ /_/ / 
-/_/   /_/\__,_/\__, / /_/_/____/\__/_/_/  \__, /  
-              /____/                     /____/   
+   ______      _______ ____     
+  / ____/___  /_  __(_) __/_  __
+ / / __/ __ \  / / / / /_/ / / /
+/ /_/ / /_/ / / / / / __/ /_/ / 
+\____/\____/ /_/ /_/_/  \__, /  
+                       /____/   
 %s
 
 Create Spotify playlists from Telegram music channels.
 `,
-		cyan("🎵 Playlistify"),
+		cyan("GoTify"),
 		green("v"+version),
 	)
 }

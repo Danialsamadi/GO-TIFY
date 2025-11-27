@@ -232,7 +232,7 @@ func (m Model) View() string {
 		Foreground(lipgloss.Color("255")).
 		Background(lipgloss.Color("63")).
 		Padding(0, 1).
-		Render("Playlistify")
+		Render("GoTify")
 
 	b.WriteString(fmt.Sprintf("\n%s\n\n", title))
 
