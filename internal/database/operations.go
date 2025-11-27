@@ -416,6 +416,61 @@ func (db *DB) GetChannelByUsername(username string) (*models.ChannelInfo, error)
 	return &c, nil
 }
 
+// GetAllChannels returns all channels in the database
+func (db *DB) GetAllChannels() ([]models.ChannelInfo, error) {
+	rows, err := db.Query(`
+		SELECT id, telegram_id, username, title, description, subscribers, 
+		       profile_picture_path, last_scraped_at, created_at
+		FROM channels
+		ORDER BY title ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query channels: %w", err)
+	}
+	defer rows.Close()
+
+	var channels []models.ChannelInfo
+	for rows.Next() {
+		var c models.ChannelInfo
+		err := rows.Scan(&c.ID, &c.TelegramID, &c.Username, &c.Title, &c.Description,
+			&c.Subscribers, &c.ProfilePicturePath, &c.LastScrapedAt, &c.CreatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan channel: %w", err)
+		}
+		channels = append(channels, c)
+	}
+
+	return channels, rows.Err()
+}
+
+// GetTopArtists returns the top N artists by track count for a channel
+func (db *DB) GetTopArtists(channelID int64, limit int) ([]models.ArtistStats, error) {
+	rows, err := db.Query(`
+		SELECT artist, COUNT(*) as track_count, SUM(duration_seconds) as total_duration
+		FROM music_tracks 
+		WHERE channel_id = ? AND artist != '' AND is_duplicate = FALSE
+		GROUP BY artist 
+		ORDER BY track_count DESC 
+		LIMIT ?`,
+		channelID, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query top artists: %w", err)
+	}
+	defer rows.Close()
+
+	var artists []models.ArtistStats
+	for rows.Next() {
+		var a models.ArtistStats
+		err := rows.Scan(&a.Name, &a.TrackCount, &a.TotalDuration)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan artist: %w", err)
+		}
+		artists = append(artists, a)
+	}
+
+	return artists, rows.Err()
+}
+
 // GetTracksWithoutSpotify returns tracks that haven't been matched on Spotify yet
 func (db *DB) GetTracksWithoutSpotify(channelID int64) ([]models.Track, error) {
 	rows, err := db.Query(`

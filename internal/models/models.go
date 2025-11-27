@@ -59,12 +59,19 @@ type TrackDuplicate struct {
 
 // ChannelStats contains statistics for a channel
 type ChannelStats struct {
-	TotalTracks      int
-	UniqueArtists    int
-	TotalDuration    int // in seconds
+	TotalTracks       int
+	UniqueArtists     int
+	TotalDuration     int // in seconds
 	TracksWithSpotify int
-	DuplicateCount   int
-	LastScrapedAt    sql.NullTime
+	DuplicateCount    int
+	LastScrapedAt     sql.NullTime
+}
+
+// ArtistStats contains statistics for an artist
+type ArtistStats struct {
+	Name          string
+	TrackCount    int
+	TotalDuration int // in seconds
 }
 
 // SearchResult represents the result of a Spotify search

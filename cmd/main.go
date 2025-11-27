@@ -292,6 +292,12 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.Progress.Init()
 			}
 
+			// Stats uses huh form - special case
+			if m.SelectedAction == "stats" {
+				m.State = 4 // Stats state - will quit TUI and run huh
+				return m, tea.Quit
+			}
+
 			// Check if we need input (only for functional actions like sync/scrape/playlist)
 			if m.Config.ChannelUsername == "" {
 				m.State = 2 // Go to Input
@@ -423,24 +429,7 @@ func (m *RootModel) startProgress() (tea.Model, tea.Cmd) {
 				err = app.RunFlow(ctx, m.Config, &m.Progress, authHandler, true, false)
 			case "playlist":
 				err = app.RunFlow(ctx, m.Config, &m.Progress, authHandler, false, true)
-			case "stats":
-				db, err := database.New(m.Config.DBPath)
-				if err == nil {
-					channel, _ := db.GetChannelByUsername(m.Config.ChannelUsername)
-					if channel != nil {
-						stats, _ := db.GetChannelStats(channel.ID)
-						m.Progress.Log(fmt.Sprintf("Stats for @%s:", m.Config.ChannelUsername), "info")
-						m.Progress.Log(fmt.Sprintf("Tracks: %d", stats.TotalTracks), "info")
-						m.Progress.Log(fmt.Sprintf("Artists: %d", stats.UniqueArtists), "info")
-						m.Progress.Log(fmt.Sprintf("Duplicates: %d", stats.DuplicateCount), "info")
-					} else {
-						m.Progress.Log("Channel not found in DB", "error")
-					}
-					db.Close()
-				} else {
-					m.Progress.Log("DB Error", "error")
 				}
-			}
 			
 			if err != nil {
 				m.Progress.SendQuit(err)
@@ -476,15 +465,42 @@ func runRoot(cmd *cobra.Command, args []string) error {
 		DBPath:              dbPath,
 	}
 
-	m := RootModel{
-		Menu:   ui.NewMenuModel(),
-		Config: cfg,
-		State:  0,
+	for {
+		m := RootModel{
+			Menu:   ui.NewMenuModel(),
+			Config: cfg,
+			State:  0,
+		}
+
+		p := tea.NewProgram(m)
+		finalModel, err := p.Run()
+		if err != nil {
+			return err
+		}
+
+		// Check if we need to run stats viewer (huh form)
+		if rm, ok := finalModel.(RootModel); ok && rm.State == 4 {
+			db, err := database.New(cfg.DBPath)
+			if err != nil {
+				fmt.Printf("Error opening database: %v\n", err)
+				continue
+			}
+			
+			err = ui.RunStatsViewer(db)
+			db.Close()
+			
+			if err != nil {
+				fmt.Printf("Error: %v\n", err)
+			}
+			// Loop back to main menu
+			continue
+		}
+
+		// Normal exit
+		break
 	}
 
-	p := tea.NewProgram(m)
-	_, err := p.Run()
-	return err
+	return nil
 }
 
 // Legacy wrappers using RunFlow
@@ -555,59 +571,14 @@ func runSyncFlow(doScrape, doPlaylist bool) error {
 }
 
 func runStats(cmd *cobra.Command, args []string) error {
-	if channelUsername == "" {
-		return fmt.Errorf("channel username required")
-	}
-	
-	cyan := color.New(color.FgCyan).SprintFunc()
-	green := color.New(color.FgGreen).SprintFunc()
-	yellow := color.New(color.FgYellow).SprintFunc()
-	red := color.New(color.FgRed).SprintFunc()
-
-	fmt.Println(cyan("\n📊 Channel Statistics\n"))
-
 	db, err := database.New(dbPath)
 	if err != nil {
 		return fmt.Errorf("failed to initialize database: %w", err)
 	}
 	defer db.Close()
 
-	channel, err := db.GetChannelByUsername(channelUsername)
-	if err != nil {
-		return fmt.Errorf("failed to get channel: %w", err)
-	}
-	if channel == nil {
-		return fmt.Errorf("%s Channel '%s' not found", red("❌"), channelUsername)
-	}
-
-	stats, err := db.GetChannelStats(channel.ID)
-	if err != nil {
-		return fmt.Errorf("failed to get stats: %w", err)
-	}
-
-	playlist, _ := db.GetPlaylistByChannelID(channel.ID)
-
-	fmt.Printf("%s Channel: %s (@%s)\n", green("📺"), channel.Title, channel.Username)
-	fmt.Printf("%s Subscribers: %d\n", cyan("👥"), channel.Subscribers)
-	fmt.Println()
-	fmt.Printf("%s Total Tracks: %d\n", cyan("🎵"), stats.TotalTracks)
-	fmt.Printf("%s Unique Artists: %d\n", cyan("🎤"), stats.UniqueArtists)
-	fmt.Printf("%s Total Duration: %s\n", cyan("⏱️"), formatDuration(stats.TotalDuration))
-	fmt.Printf("%s Matched on Spotify: %d (%.1f%%)\n", green("✅"), 
-		stats.TracksWithSpotify, 
-		float64(stats.TracksWithSpotify)/float64(stats.TotalTracks)*100)
-	fmt.Printf("%s Duplicates: %d\n", yellow("⚠️"), stats.DuplicateCount)
-	
-	if stats.LastScrapedAt.Valid {
-		fmt.Printf("%s Last Scraped: %s\n", cyan("📅"), stats.LastScrapedAt.Time.Format("2006-01-02 15:04:05"))
-	}
-
-	if playlist != nil {
-		fmt.Printf("\n%s Spotify Playlist: https://open.spotify.com/playlist/%s\n", 
-			green("🎧"), playlist.SpotifyPlaylistID)
-	}
-
-	return nil
+	// Use the huh-based interactive stats viewer
+	return ui.RunStatsViewer(db)
 }
 
 func formatDuration(seconds int) string {
