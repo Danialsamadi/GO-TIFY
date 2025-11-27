@@ -126,7 +126,27 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.SelectedAction = m.Menu.Selected
 			m.Menu.Selected = "" // Reset selection
 			
-			// Check if we need input
+			// For settings, we might want to just show a log or different view
+			if m.SelectedAction == "settings_spotify" || m.SelectedAction == "settings_telegram" {
+				// Go to Progress/Log view to show "Not implemented" for now
+				m.State = 1
+				m.Progress = ui.NewModel()
+				
+				// Just print a message
+				go func() {
+					m.Progress.Log("Settings editor not yet implemented.", "info")
+					if m.SelectedAction == "settings_spotify" {
+						m.Progress.Log("Please edit .env file for Spotify credentials.", "info")
+					} else {
+						m.Progress.Log("Please edit .env file for Telegram credentials.", "info")
+					}
+					m.Progress.SendDone()
+				}()
+				
+				return m, m.Progress.Init()
+			}
+
+			// Check if we need input (only for functional actions)
 			if m.Config.ChannelUsername == "" {
 				m.State = 2 // Go to Input
 				m.Input = ui.NewInputModel()
@@ -151,9 +171,6 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.Input.Done {
 			m.Config.ChannelUsername = m.Input.Value
 			if m.Config.ChannelUsername == "" {
-				// Prevent empty input? For now just stay or go back.
-				// But let's assume they want to proceed or we can just loop.
-				// Let's go back to menu if empty?
 				m.State = 0
 				return m, nil
 			}
@@ -166,7 +183,10 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.Progress = newProg.(ui.Model)
 		
 		if m.Progress.Quitting {
-			return m, tea.Quit
+			// Return to menu instead of quitting app entirely?
+			// The user can quit from menu.
+			m.State = 0
+			return m, nil
 		}
 		return m, cmd
 	}

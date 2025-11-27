@@ -25,18 +25,19 @@ type MenuKeyMap struct {
 	Enter key.Binding
 	Help  key.Binding
 	Quit  key.Binding
+	Back  key.Binding
 }
 
 // ShortHelp returns keybindings to be shown in the mini help view
 func (k MenuKeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Enter, k.Quit, k.Help}
+	return []key.Binding{k.Up, k.Down, k.Enter, k.Back, k.Quit, k.Help}
 }
 
 // FullHelp returns keybindings for the expanded help view
 func (k MenuKeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.Enter},
-		{k.Quit, k.Help},
+		{k.Back, k.Quit, k.Help},
 	}
 }
 
@@ -53,6 +54,10 @@ var menuKeys = MenuKeyMap{
 		key.WithKeys("enter"),
 		key.WithHelp("enter", "select"),
 	),
+	Back: key.NewBinding(
+		key.WithKeys("esc", "backspace"),
+		key.WithHelp("esc", "back"),
+	),
 	Help: key.NewBinding(
 		key.WithKeys("?"),
 		key.WithHelp("?", "toggle help"),
@@ -63,20 +68,30 @@ var menuKeys = MenuKeyMap{
 	),
 }
 
+const (
+	MenuMain = iota
+	MenuSettings
+)
+
 type MenuModel struct {
-	List     list.Model
-	Help     help.Model
-	Keys     MenuKeyMap
-	Selected string
-	Quitting bool
+	List       list.Model
+	Help       help.Model
+	Keys       MenuKeyMap
+	Selected   string
+	Quitting   bool
+	menuState  int
+	width      int
+	height     int
 }
 
 func NewMenuModel() MenuModel {
+	// Main Menu Items
 	items := []list.Item{
 		MenuItem{title: "Sync", description: "Scrape channel and update playlist", id: "sync"},
 		MenuItem{title: "Scrape", description: "Only scrape Telegram channel", id: "scrape"},
 		MenuItem{title: "Playlist", description: "Only update Spotify playlist", id: "playlist"},
 		MenuItem{title: "Stats", description: "View channel statistics", id: "stats"},
+		MenuItem{title: "Settings", description: "Configure application", id: "settings"},
 	}
 
 	delegate := list.NewDefaultDelegate()
@@ -90,16 +105,17 @@ func NewMenuModel() MenuModel {
 	l.Styles.Title = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Background(lipgloss.Color("63")).Padding(0, 1)
 	l.SetShowHelp(false) // We use our own help
 	l.SetShowStatusBar(false)
-	l.SetFilteringEnabled(false) // Disable filtering for simple menu
+	l.SetFilteringEnabled(false) 
 
 	h := help.New()
 	h.Styles.ShortKey = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
 	h.Styles.ShortDesc = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
 
 	return MenuModel{
-		List: l,
-		Help: h,
-		Keys: menuKeys,
+		List:      l,
+		Help:      h,
+		Keys:      menuKeys,
+		menuState: MenuMain,
 	}
 }
 
@@ -110,9 +126,11 @@ func (m MenuModel) Init() tea.Cmd {
 func (m MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
 		h, v := docStyle.GetFrameSize()
 		m.List.SetWidth(msg.Width - h)
-		m.List.SetHeight(msg.Height - v - 3) // Leave room for help
+		m.List.SetHeight(msg.Height - v - 3)
 		m.Help.Width = msg.Width - h
 		return m, nil
 
@@ -121,13 +139,35 @@ func (m MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.Keys.Quit):
 			m.Quitting = true
 			return m, tea.Quit
+			
+		case key.Matches(msg, m.Keys.Back):
+			if m.menuState == MenuSettings {
+				m.setMainMenu()
+				return m, nil
+			}
+			
 		case key.Matches(msg, m.Keys.Help):
 			m.Help.ShowAll = !m.Help.ShowAll
-			m.List.SetHeight(m.List.Height() - 1) // Adjust if needed, but keeping simple for now
+			
 		case key.Matches(msg, m.Keys.Enter):
 			if i, ok := m.List.SelectedItem().(MenuItem); ok {
-				m.Selected = i.id
-				return m, nil
+				if m.menuState == MenuMain {
+					if i.id == "settings" {
+						m.setSettingsMenu()
+						return m, nil
+					}
+					// Return selection to parent
+					m.Selected = i.id
+					return m, nil
+				} else if m.menuState == MenuSettings {
+					if i.id == "back" {
+						m.setMainMenu()
+						return m, nil
+					}
+					// Return selection (spotify/telegram settings)
+					m.Selected = i.id
+					return m, nil
+				}
 			}
 		}
 	}
@@ -135,6 +175,32 @@ func (m MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.List, cmd = m.List.Update(msg)
 	return m, cmd
+}
+
+func (m *MenuModel) setMainMenu() {
+	items := []list.Item{
+		MenuItem{title: "Sync", description: "Scrape channel and update playlist", id: "sync"},
+		MenuItem{title: "Scrape", description: "Only scrape Telegram channel", id: "scrape"},
+		MenuItem{title: "Playlist", description: "Only update Spotify playlist", id: "playlist"},
+		MenuItem{title: "Stats", description: "View channel statistics", id: "stats"},
+		MenuItem{title: "Settings", description: "Configure application", id: "settings"},
+	}
+	m.List.SetItems(items)
+	m.List.Title = "🎵 Playlistify"
+	m.menuState = MenuMain
+	m.List.ResetSelected()
+}
+
+func (m *MenuModel) setSettingsMenu() {
+	items := []list.Item{
+		MenuItem{title: "Spotify", description: "Configure Spotify credentials", id: "settings_spotify"},
+		MenuItem{title: "Telegram", description: "Configure Telegram credentials", id: "settings_telegram"},
+		MenuItem{title: "Return", description: "Go back to main menu", id: "back"},
+	}
+	m.List.SetItems(items)
+	m.List.Title = "⚙️ Settings"
+	m.menuState = MenuSettings
+	m.List.ResetSelected()
 }
 
 func (m MenuModel) View() string {
