@@ -1,0 +1,46 @@
+# Binaries
+playlistify
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary
+*.test
+
+# Output of go coverage tool
+*.out
+
+# Dependency directories
+vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment and secrets
+.env
+.telegram_session
+.spotify_cache
+
+# Database
+data/*.db
+*.db
+
+# Generated files
+musics.json
+image.png
+
+# macOS
+.DS_Store
+
+# Go workspace
+go.work
+go.work.sum
+
+*.spotify_cache
+*.telegram_session
+README.md
